@@ -2,13 +2,41 @@
 
 ## Current CLI Surface
 
-The command-line interface is implemented in [`oimpycli.py`](/Users/srappel/Documents/github/openindexmaps-py/src/openindexmaps_py/oimpycli.py) using Click. The current command group exposes three commands:
+The [Click command group](../src/openindexmaps_py/oimpycli.py) provides four commands.
 
 - `query`
 - `map`
 - `merge`
+- `csv-to-oim`
 
-There are no other CLI commands in the code reviewed.
+## `csv-to-oim`
+
+Create one sheet per row of a UTF-8 CSV file. For example, save the following as `sheets.csv`.
+
+```csv
+label,west,south,east,north,datePub,available,location
+007,-93.5,44,-92,45,1912,false,"St Paul, MN"
+008,170,-10,-170,10,2008,true,
+```
+
+```sh
+python -m openindexmaps_py.oimpycli csv-to-oim sheets.csv -f index.geojson --quiet
+```
+
+Use `-` for standard input. Omit `-f` and `--quiet` to print the GeoJSON. The `-i` option sets the indentation.
+
+Each row needs `west`, `south`, `east` and `north` in WGS84 decimal degrees. The second row crosses the antimeridian, so its west longitude exceeds its east longitude. The importer uses the same bounding-box geometry as `Sheet`. Use GeoJSON for existing geometries or other coordinate systems. The columns `geometry`, `properties`, `type` and `crs` are reserved for GeoJSON.
+
+Use property names as column headers. The importer keeps text such as `007` intact, reads `available`, `contLines`, `bathLines` and `photomos` as true or false, and stores a `location` cell as a single place name in a list. Empty optional cells become null.
+
+To import an open CSV file in Python, pass the text stream to `OpenIndexMap.from_csv`.
+
+```python
+from openindexmaps_py.oimpy import OpenIndexMap
+
+with open("sheets.csv", encoding="utf-8-sig", newline="") as source:
+    index = OpenIndexMap.from_csv(source)
+```
 
 ## `query`
 

@@ -1,4 +1,6 @@
 from copy import deepcopy
+import csv
+from itertools import chain
 import json
 import geojson
 from geojson import FeatureCollection, Feature, Polygon
@@ -344,6 +346,59 @@ class OpenIndexMap(FeatureCollection):
             "type": "FeatureCollection",
             "features": [feature.__geo_interface__ for feature in self.features],
         }
+
+    @classmethod
+    def from_csv(cls, file):
+        """Read flat sheet properties and WGS84 bounds from a CSV text stream."""
+        # A BOM before a quoted header would hide its opening quote from csv.
+        lines = iter(file)
+        first = next(lines, "").removeprefix("\ufeff")
+        reader = csv.DictReader(chain([first], lines), strict=True)
+        limits = {"west": 180, "south": 90, "east": 180, "north": 90}
+        fields = reader.fieldnames or []
+        if not all(fields) or len(fields) != len(set(fields)):
+            raise ValueError("CSV column names must be nonempty and unique")
+        missing = limits.keys() - set(fields)
+        if missing:
+            raise ValueError(f"Missing CSV columns: {', '.join(sorted(missing))}")
+        reserved = {"type", "geometry", "properties", "crs"}.intersection(fields)
+        if reserved:
+            raise ValueError(
+                f"Use GeoJSON for these fields: {', '.join(sorted(reserved))}"
+            )
+
+        def parse_cell(key, value):
+            if key in limits:
+                try:
+                    number = float(value)
+                except ValueError as exc:
+                    raise ValueError(f"Invalid {key} coordinate: {value!r}") from exc
+                if not -limits[key] <= number <= limits[key]:
+                    raise ValueError(f"{key} outside WGS84 bounds: {value!r}")
+                return number
+            if value == "":
+                return None
+            if key in {"available", "contLines", "bathLines", "photomos"}:
+                flag = value.strip().lower()
+                if flag not in {"true", "false"}:
+                    raise ValueError(f"Expected true or false for {key}")
+                return flag == "true"
+            if key == "location":
+                return [value]
+            return value
+
+        sheets = []
+        for row in reader:
+            try:
+                if None in row or None in row.values():
+                    raise ValueError("Number of values does not match the header")
+                properties = {key: parse_cell(key, value) for key, value in row.items()}
+                if properties["south"] > properties["north"]:
+                    raise ValueError("south exceeds north")
+                sheets.append(Sheet(properties))
+            except ValueError as exc:
+                raise ValueError(f"CSV line {reader.line_num}: {exc}") from exc
+        return cls(sheets)
 
     @classmethod
     def from_file(cls, file_path: str):

@@ -1,6 +1,7 @@
 # oimpycli.py
 
 import click
+import csv
 import json
 from openindexmaps_py import mapping, oimpy
 from jsonschema import validate, ValidationError
@@ -22,6 +23,24 @@ def handle_output(content_JSON, print_to_file, quiet):
 @click.group()
 def cli():
     pass
+
+
+@cli.command()
+@click.argument("file", type=click.File("r", encoding="utf-8"))
+@click.option("--indent", "-i", type=int, default=2, help="JSON indentation level")
+@click.option(
+    "--print-to-file", "-f", type=click.Path(), help="Write GeoJSON to a file"
+)
+@click.option("--quiet", is_flag=True, help="Do not print the GeoJSON to the console")
+def csv_to_oim(file, indent, print_to_file, quiet):
+    """Create an OpenIndexMap from CSV rows with west, south, east and north bounds."""
+    try:
+        index = oimpy.OpenIndexMap.from_csv(file)
+    except (csv.Error, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    handle_output(
+        json.dumps(index.__geo_interface__, indent=indent), print_to_file, quiet
+    )
 
 
 @cli.command()
